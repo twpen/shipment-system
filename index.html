@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <title>包裹出貨掃瞄紀錄系統 (Realtime 即時連線版)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --bg-color: #f8f9fa; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 950px;
+      margin: 20px auto;
+      padding: 0 20px;
+      background-color: var(--bg-color);
+      transition: background-color 0.2s ease;
+    }
+    .dashboard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 15px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: white;
+      padding: 15px 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+      border-left: 5px solid #007bff;
+    }
+    .card .title { font-size: 13px; color: #6c757d; font-weight: bold; }
+    .card .value { font-size: 24px; color: #212529; font-weight: bold; margin-top: 5px; }
+
+    .input-card {
+      background: white;
+      padding: 20px;
+      border-radius: 8px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+      margin-bottom: 20px;
+    }
+    .input-section { display: flex; gap: 10px; }
+    input[type="text"] { flex: 1; padding: 12px; font-size: 18px; border: 2px solid #ced4da; border-radius: 6px; outline: none; }
+    input[type="text"]:focus { border-color: #007bff; }
+    
+    .btn { padding: 10px 16px; font-size: 14px; cursor: pointer; border: none; border-radius: 6px; font-weight: bold; transition: 0.1s; }
+    .btn-primary { background: #007bff; color: white; }
+    .btn-primary:hover { background: #0056b3; }
+    .btn-outline { background: white; border: 1px solid #6c757d; color: #495057; }
+    .btn-outline:hover { background: #e9ecef; }
+    .btn-danger { background: #dc3545; color: white; padding: 5px 10px; font-size: 12px; border-radius: 4px; }
+    .btn-danger:hover { background: #bd2130; }
+
+    .status-box {
+      padding: 15px;
+      font-size: 18px;
+      font-weight: bold;
+      border-radius: 6px;
+      margin-top: 15px;
+      text-align: center;
+      display: none;
+    }
+    .status-success { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .status-duplicate { background-color: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+    .status-error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 15px;
+      gap: 10px;
+      background: white;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+    .filter-group { display: flex; gap: 10px; align-items: center; }
+    .search-box, .date-box { padding: 8px 12px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+    .search-box { width: 220px; }
+
+    .table-container { background: white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #dee2e6; }
+    th { background-color: #f8f9fa; color: #495057; font-weight: 600; }
+    tr:nth-child(even) { background-color: #fcfcfc; }
+    tr:hover { background-color: #f1f3f5; }
+
+    .row-highlight { animation: highlightFade 2s ease-out; }
+    @keyframes highlightFade {
+      0% { background-color: #d4edda; }
+      100% { background-color: transparent; }
+    }
+
+    .flash-danger { animation: flashRed 0.4s 2 alternate; }
+    @keyframes flashRed {
+      from { background-color: var(--bg-color); }
+      to { background-color: #ffc9c9; }
+    }
+  </style>
+</head>
+<body>
+
+  <h2>📦 出貨包裹掃瞄紀錄系統 (Realtime 即時連線版)</h2>
+
+  <div class="dashboard">
+    <div class="card">
+      <div class="title">今日已出貨數量</div>
+      <div class="value" id="todayCount">0 件</div>
+    </div>
+    <div class="card" style="border-left-color: #28a745;">
+      <div class="title">最新掃瞄單號</div>
+      <div class="value" id="lastBarcode" style="font-size: 16px; word-break: break-all;">無</div>
+    </div>
+  </div>
+
+  <div class="input-card">
+    <div class="input-section">
+      <input type="text" id="barcodeInput" placeholder="請將條碼槍對準單號刷入..." autofocus autocomplete="off">
+    </div>
+    <div id="statusMessage" class="status-box"></div>
+  </div>
+
+  <div class="toolbar">
+    <div class="filter-group">
+      <input type="text" id="searchInput" class="search-box" placeholder="🔍 搜尋單號..." oninput="handleSearchAndFilter()">
+      <input type="date" id="dateInput" class="date-box" onchange="handleSearchAndFilter()">
+      <button class="btn btn-outline" onclick="resetFilter()">重設篩選</button>
+    </div>
+    <div>
+      <button class="btn btn-primary" onclick="exportCSV()">📥 匯出 Excel (CSV)</button>
+    </div>
+  </div>
+
+  <div class="table-container">
+    <table>
+      <thead>
+        <tr>
+          <th width="8%">#</th>
+          <th width="42%">包裹單號 / 追蹤碼</th>
+          <th width="35%">掃瞄出貨時間</th>
+          <th width="15%">操作</th>
+        </tr>
+      </thead>
+      <tbody id="recordTable"></tbody>
+    </table>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://qwsxcnrjwfmjnqxnehln.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_pRJ3GQPiIb3itDVN43sung_Xr2PFr2n'; // ⚠️ 請記得貼入你的 Publishable Key
+    
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let records = [];
+    
+    const input = document.getElementById('barcodeInput');
+    const tableBody = document.getElementById('recordTable');
+    const statusMsg = document.getElementById('statusMessage');
+    const todayCountEl = document.getElementById('todayCount');
+    const lastBarcodeEl = document.getElementById('lastBarcode');
+    const searchInput = document.getElementById('searchInput');
+    const dateInput = document.getElementById('dateInput');
+
+    let audioCtx = null;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playSound(type) {
+      initAudio();
+      const now = audioCtx.currentTime;
+
+      if (type === 'success') {
+        playTone(1046, now, 0.08, 'sine', 0.8);
+        playTone(1318, now + 0.09, 0.15, 'sine', 0.9);
+      } else if (type === 'duplicate') {
+        playTone(300, now, 0.12, 'sawtooth', 0.95);
+        playTone(300, now + 0.15, 0.12, 'sawtooth', 0.95);
+        playTone(300, now + 0.30, 0.18, 'sawtooth', 0.95);
+      } else if (type === 'error') {
+        playTone(220, now, 0.25, 'triangle', 0.8);
+      }
+    }
+
+    function playTone(freq, startTime, duration, waveType, maxGain) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = waveType;
+      osc.frequency.setValueAtTime(freq, startTime);
+      gain.gain.setValueAtTime(0.01, startTime);
+      gain.gain.linearRampToValueAtTime(maxGain, startTime + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + duration);
+    }
+
+    async function loadCloudRecords() {
+      const { data, error } = await db
+        .from('shipments')
+        .select('barcode, timestamp');
+
+      if (error) {
+        console.error('雲端讀取失敗:', error);
+        showStatus('⚠️ 雲端資料庫讀取失敗', 'error');
+        return;
+      }
+
+      records = (data || []).reverse();
+      updateDashboard();
+      handleSearchAndFilter();
+      subscribeRealtime();
+    }
+
+    function subscribeRealtime() {
+      db.channel('public:shipments')
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'shipments' },
+          (payload) => {
+            if (payload.eventType === 'INSERT') {
+              const newRecord = payload.new;
+              const exists = records.some(r => r.barcode === newRecord.barcode);
+              if (!exists) {
+                records.unshift({ barcode: newRecord.barcode, timestamp: newRecord.timestamp });
+                updateDashboard();
+                handleSearchAndFilter(true);
+              }
+            } else if (payload.eventType === 'DELETE') {
+              const deletedBarcode = payload.old.barcode;
+              records = records.filter(r => r.barcode !== deletedBarcode);
+              updateDashboard();
+              handleSearchAndFilter();
+            }
+          }
+        )
+        .subscribe();
+    }
+
+    loadCloudRecords();
+
+    document.addEventListener('click', (e) => {
+      if (e.target !== searchInput && e.target !== dateInput && !e.target.classList.contains('btn-danger')) {
+        input.focus();
+      }
+      initAudio();
+    });
+
+    input.addEventListener('keypress', function (e) {
+      if (e.key === 'Enter') {
+        const barcode = input.value.trim();
+        if (barcode) {
+          addRecord(barcode);
+          input.value = '';
+        } else {
+          showStatus('⚠️ 讀取失敗，條碼不可為空！', 'error');
+          playSound('error');
+        }
+      }
+    });
+
+    async function addRecord(barcode) {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const seconds = String(now.getSeconds()).padStart(2, '0');
+      
+      const timestamp = `${year}/${month}/${day} ${hours}:${minutes}:${seconds}`;
+
+      const isDuplicate = records.some(r => r.barcode === barcode);
+
+      if (isDuplicate) {
+        const existingItem = records.find(r => r.barcode === barcode);
+        showStatus(`⚠️ 重複掃瞄！單號 [${barcode}] 已於 ${existingItem.timestamp} 紀錄過`, 'duplicate');
+        playSound('duplicate');
+        
+        document.body.classList.remove('flash-danger');
+        void document.body.offsetWidth;
+        document.body.classList.add('flash-danger');
+
+      } else {
+        const newObj = { barcode, timestamp };
+
+        records.unshift(newObj);
+        updateDashboard();
+        handleSearchAndFilter(true);
+
+        showStatus(`✅ 掃瞄成功！[${barcode}] - ${timestamp}`, 'success');
+        playSound('success');
+
+        const { error } = await db
+          .from('shipments')
+          .insert([newObj]);
+
+        if (error) {
+          console.error('背景寫入失敗:', error);
+        }
+      }
+    }
+
+    // 新增：取消出貨 (刪除紀錄) 功能
+    async function deleteRecord(barcode) {
+      if (confirm(`確定要取消單號 [${barcode}] 的出貨紀錄嗎？\n此動作將同步從雲端刪除！`)) {
+        // 從本地數組移除
+        records = records.filter(r => r.barcode !== barcode);
+        updateDashboard();
+        handleSearchAndFilter();
+        
+        showStatus(`🗑️ 已取消出貨單號: [${barcode}]`, 'duplicate');
+
+        // 從 Supabase 刪除
+        const { error } = await db
+          .from('shipments')
+          .delete()
+          .eq('barcode', barcode);
+
+        if (error) {
+          console.error('刪除失敗:', error);
+          showStatus(`❌ 雲端刪除失敗: ${error.message}`, 'error');
+        }
+      }
+    }
+
+    function showStatus(msg, type) {
+      statusMsg.innerText = msg;
+      statusMsg.className = `status-box status-${type}`;
+      statusMsg.style.display = 'block';
+    }
+
+    function updateDashboard() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const todayPrefix = `${year}/${month}/${day}`;
+      
+      const todayRecords = records.filter(r => r.timestamp && r.timestamp.includes(todayPrefix));
+      
+      todayCountEl.innerText = `${todayRecords.length} 件`;
+      lastBarcodeEl.innerText = records.length > 0 ? records[0].barcode : '無';
+    }
+
+    function handleSearchAndFilter(isRealtimeInsert = false) {
+      const query = searchInput.value.trim().toLowerCase();
+      const selectedDate = dateInput.value;
+
+      let filtered = records;
+
+      if (selectedDate) {
+        const formattedFilterDate = selectedDate.replace(/-/g, '/');
+        filtered = filtered.filter(r => r.timestamp && r.timestamp.includes(formattedFilterDate));
+      }
+
+      if (query) {
+        filtered = filtered.filter(r => r.barcode.toLowerCase().includes(query));
+      }
+
+      renderTable(filtered, isRealtimeInsert);
+    }
+
+    function renderTable(list, isRealtimeInsert = false) {
+      tableBody.innerHTML = '';
+      if (list.length === 0) {
+        tableBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#999; padding:20px;">無符合條件的紀錄</td></tr>';
+        return;
+      }
+
+      list.forEach((item, index) => {
+        const isNewRow = (index === 0 && isRealtimeInsert) ? 'class="row-highlight"' : '';
+
+        const row = `<tr ${isNewRow}>
+          <td>${list.length - index}</td>
+          <td><strong>${item.barcode}</strong></td>
+          <td>${item.timestamp}</td>
+          <td>
+            <button class="btn btn-danger" onclick="deleteRecord('${item.barcode}')">取消出貨</button>
+          </td>
+        </tr>`;
+        tableBody.innerHTML += row;
+      });
+    }
+
+    function resetFilter() {
+      searchInput.value = '';
+      dateInput.value = '';
+      handleSearchAndFilter();
+    }
+
+    function exportCSV() {
+      if (records.length === 0) {
+        alert('目前無紀錄可匯出！');
+        return;
+      }
+      
+      let csvContent = "data:text/csv;charset=utf-8,\uFEFF單號,掃瞄時間\n";
+      records.forEach(r => {
+        csvContent += `"${r.barcode}","${r.timestamp}"\n`;
+      });
+      
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement("a");
+      link.setAttribute("href", encodedUri);
+      link.setAttribute("download", `shipment_records_${new Date().toISOString().slice(0,10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  </script>
+</body>
+</html>
