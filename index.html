@@ -100,7 +100,7 @@
 </head>
 <body>
 
-  <h2>📦 出貨包裹掃瞄紀錄系統 </h2>
+  <h2>📦 包裹出貨掃瞄紀錄系統</h2>
 
   <div class="dashboard">
     <div class="card">
@@ -115,7 +115,7 @@
 
   <div class="input-card">
     <div class="input-section">
-      <input type="text" id="barcodeInput" placeholder="請將條碼槍對準單號刷入..." autofocus autocomplete="off">
+      <input type="text" id="barcodeInput" placeholder="請將條碼槍對準單號刷入 (限 20 碼)..." autofocus autocomplete="off">
     </div>
     <div id="statusMessage" class="status-box"></div>
   </div>
@@ -127,7 +127,7 @@
       <button class="btn btn-outline" onclick="resetFilter()">重設篩選</button>
     </div>
     <div>
-      <button class="btn btn-primary" onclick="exportCSV()">📥 匯出 Excel (CSV)</button>
+      <button class="btn btn-primary" onclick="exportCSV()">📥 匯出歷史 Excel (CSV)</button>
     </div>
   </div>
 
@@ -147,7 +147,7 @@
 
   <script>
     const SUPABASE_URL = 'https://qwsxcnrjwfmjnqxnehln.supabase.co';
-    const SUPABASE_KEY = 'sb_publishable_pRJ3GQPiIb3itDVN43sung_Xr2PFr2n'; // ⚠️ 請記得貼入你的 Publishable Key
+    const SUPABASE_KEY = 'sb_publishable_pRJ3GQPiIb3itDVN43sung_Xr2PFr2n'; // ⚠️ 請確保此處為你的 Publishable Key
     
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -202,6 +202,15 @@
       osc.stop(startTime + duration);
     }
 
+    // 取得今天日期的字串 (YYYY/MM/DD)
+    function getTodayPrefix() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      return `${year}/${month}/${day}`;
+    }
+
     async function loadCloudRecords() {
       const { data, error } = await db
         .from('shipments')
@@ -214,6 +223,11 @@
       }
 
       records = (data || []).reverse();
+      
+      // 預設日期篩選器帶入「今天」
+      const todayISO = new Date().toISOString().split('T')[0];
+      dateInput.value = todayISO;
+
       updateDashboard();
       handleSearchAndFilter();
       subscribeRealtime();
@@ -256,13 +270,17 @@
     input.addEventListener('keypress', function (e) {
       if (e.key === 'Enter') {
         const barcode = input.value.trim();
-        if (barcode) {
-          addRecord(barcode);
-          input.value = '';
-        } else {
-          showStatus('⚠️ 讀取失敗，條碼不可為空！', 'error');
+        
+        // 功能 1：嚴格驗證條碼字數必須精確為 20 碼
+        if (barcode.length !== 20) {
+          showStatus(`⚠️ 條碼格式錯誤！輸入長度為 ${barcode.length} 碼，必須精確為 20 碼！`, 'error');
           playSound('error');
+          input.value = '';
+          return;
         }
+
+        addRecord(barcode);
+        input.value = '';
       }
     });
 
@@ -308,17 +326,14 @@
       }
     }
 
-    // 新增：取消出貨 (刪除紀錄) 功能
     async function deleteRecord(barcode) {
       if (confirm(`確定要取消單號 [${barcode}] 的出貨紀錄嗎？\n此動作將同步從雲端刪除！`)) {
-        // 從本地數組移除
         records = records.filter(r => r.barcode !== barcode);
         updateDashboard();
         handleSearchAndFilter();
         
         showStatus(`🗑️ 已取消出貨單號: [${barcode}]`, 'duplicate');
 
-        // 從 Supabase 刪除
         const { error } = await db
           .from('shipments')
           .delete()
@@ -338,18 +353,14 @@
     }
 
     function updateDashboard() {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-      const todayPrefix = `${year}/${month}/${day}`;
-      
+      const todayPrefix = getTodayPrefix();
       const todayRecords = records.filter(r => r.timestamp && r.timestamp.includes(todayPrefix));
       
       todayCountEl.innerText = `${todayRecords.length} 件`;
       lastBarcodeEl.innerText = records.length > 0 ? records[0].barcode : '無';
     }
 
+    // 功能 2：預設僅顯示「當天」的掃瞄紀錄
     function handleSearchAndFilter(isRealtimeInsert = false) {
       const query = searchInput.value.trim().toLowerCase();
       const selectedDate = dateInput.value;
@@ -368,10 +379,16 @@
       renderTable(filtered, isRealtimeInsert);
     }
 
+    function resetFilter() {
+      searchInput.value = '';
+      dateInput.value = new Date().toISOString().split('T')[0]; // 重設回今天
+      handleSearchAndFilter();
+    }
+
     function renderTable(list, isRealtimeInsert = false) {
       tableBody.innerHTML = '';
       if (list.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#999; padding:20px;">無符合條件的紀錄</td></tr>';
+        tableBody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#999; padding:20px;">今天尚無出貨紀錄</td></tr>';
         return;
       }
 
@@ -388,12 +405,6 @@
         </tr>`;
         tableBody.innerHTML += row;
       });
-    }
-
-    function resetFilter() {
-      searchInput.value = '';
-      dateInput.value = '';
-      handleSearchAndFilter();
     }
 
     function exportCSV() {
