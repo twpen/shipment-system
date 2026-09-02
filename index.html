@@ -261,11 +261,17 @@
     loadCloudRecords();
 
     document.addEventListener('click', (e) => {
-      if (e.target !== searchInput && e.target !== dateInput && !e.target.classList.contains('btn-danger')) {
-        input.focus();
-      }
-      initAudio();
-    });
+  // 如果使用者正在選取/反白文字，就不強制跳回輸入框
+  const selection = window.getSelection();
+  if (selection && selection.toString().length > 0) {
+    return;
+  }
+
+  if (e.target !== searchInput && e.target !== dateInput && !e.target.classList.contains('btn-danger')) {
+    input.focus();
+  }
+  initAudio();
+});
 
     input.addEventListener('keypress', function (e) {
       if (e.key === 'Enter') {
