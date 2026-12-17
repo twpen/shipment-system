@@ -290,7 +290,10 @@
       }
     });
 
-    async function addRecord(barcode) {
+        async function addRecord(barcode) {
+      // 自動清理隱藏控制字元與前後空白
+      barcode = barcode.replace(/[\r\n\t]/g, '').trim();
+
       const now = new Date();
       const year = now.getFullYear();
       const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -315,20 +318,26 @@
       } else {
         const newObj = { barcode, timestamp };
 
-        records.unshift(newObj);
-        updateDashboard();
-        handleSearchAndFilter(true);
-
-        showStatus(`✅ 掃瞄成功！[${barcode}] - ${timestamp}`, 'success');
-        playSound('success');
-
+        // 1. 發送背景寫入 Supabase
         const { error } = await db
           .from('shipments')
           .insert([newObj]);
 
+        // 2. 檢查雲端是否寫入成功
         if (error) {
           console.error('背景寫入失敗:', error);
+          showStatus(`❌ 寫入雲端失敗！單號 [${barcode}] 未成功儲存 (${error.message})`, 'error');
+          playSound('error');
+          return; // 寫入失敗則不推入畫面
         }
+
+        // 3. 雲端確認成功後才推入前端畫面
+        records.unshift(newObj);
+        updateDashboard();
+        handleSearchAndFilter(true);
+
+        showStatus(`✅ 掃瞄成功並已同步至雲端！[${barcode}] - ${timestamp}`, 'success');
+        playSound('success');
       }
     }
 
