@@ -147,7 +147,7 @@
 
   <script>
     const SUPABASE_URL = 'https://qwsxcnrjwfmjnqxnehln.supabase.co';
-    const SUPABASE_KEY = 'sb_publishable_pRJ3GQPiIb3itDVN43sung_Xr2PFr2n'; // ⚠️ 請確保此處為你的 Publishable Key
+    const SUPABASE_KEY = 'YOUR_SUPABASE_PUBLISHABLE_KEY'; // ⚠️ 請確保此處為你的 Publishable Key
     
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -202,7 +202,6 @@
       osc.stop(startTime + duration);
     }
 
-    // 取得今天日期的字串 (YYYY/MM/DD)
     function getTodayPrefix() {
       const now = new Date();
       const year = now.getFullYear();
@@ -211,10 +210,13 @@
       return `${year}/${month}/${day}`;
     }
 
+    // 關鍵修復：拉高單次拉取筆數限制 (limit 10000) 並依時間遞減排序
     async function loadCloudRecords() {
       const { data, error } = await db
         .from('shipments')
-        .select('barcode, timestamp');
+        .select('barcode, timestamp')
+        .order('timestamp', { ascending: false })
+        .limit(10000);
 
       if (error) {
         console.error('雲端讀取失敗:', error);
@@ -222,9 +224,8 @@
         return;
       }
 
-      records = (data || []).reverse();
+      records = data || [];
       
-      // 預設日期篩選器帶入「今天」
       const todayISO = new Date().toISOString().split('T')[0];
       dateInput.value = todayISO;
 
@@ -260,24 +261,23 @@
 
     loadCloudRecords();
 
+    // 允許選取/反白文字，不強行搶走游標
     document.addEventListener('click', (e) => {
-  // 如果使用者正在選取/反白文字，就不強制跳回輸入框
-  const selection = window.getSelection();
-  if (selection && selection.toString().length > 0) {
-    return;
-  }
+      const selection = window.getSelection();
+      if (selection && selection.toString().length > 0) {
+        return;
+      }
 
-  if (e.target !== searchInput && e.target !== dateInput && !e.target.classList.contains('btn-danger')) {
-    input.focus();
-  }
-  initAudio();
-});
+      if (e.target !== searchInput && e.target !== dateInput && !e.target.classList.contains('btn-danger')) {
+        input.focus();
+      }
+      initAudio();
+    });
 
     input.addEventListener('keypress', function (e) {
       if (e.key === 'Enter') {
         const barcode = input.value.trim();
         
-        // 功能 1：嚴格驗證條碼字數必須精確為 20 碼
         if (barcode.length !== 20) {
           showStatus(`⚠️ 條碼格式錯誤！輸入長度為 ${barcode.length} 碼，必須精確為 20 碼！`, 'error');
           playSound('error');
@@ -375,7 +375,6 @@
       lastBarcodeEl.innerText = records.length > 0 ? records[0].barcode : '無';
     }
 
-    // 功能 2：預設僅顯示「當天」的掃瞄紀錄
     function handleSearchAndFilter(isRealtimeInsert = false) {
       const query = searchInput.value.trim().toLowerCase();
       const selectedDate = dateInput.value;
@@ -396,7 +395,7 @@
 
     function resetFilter() {
       searchInput.value = '';
-      dateInput.value = new Date().toISOString().split('T')[0]; // 重設回今天
+      dateInput.value = new Date().toISOString().split('T')[0];
       handleSearchAndFilter();
     }
 
