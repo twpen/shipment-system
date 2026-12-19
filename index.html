@@ -210,13 +210,27 @@
       return `${year}/${month}/${day}`;
     }
 
-    // 關鍵修復：拉高單次拉取筆數限制 (limit 10000) 並依時間遞減排序
+      // 取得目前選擇日期的字串 (YYYY/MM/DD)
+    function getSelectedDatePrefix() {
+      if (dateInput.value) {
+        return dateInput.value.replace(/-/g, '/');
+      }
+      return getTodayPrefix();
+    }
+
+    // 關鍵修正：改成只抓取「選定日期」的紀錄，徹底避開 1,000 筆上限
     async function loadCloudRecords() {
+      if (!dateInput.value) {
+        dateInput.value = new Date().toISOString().split('T')[0];
+      }
+
+      const targetDatePrefix = getSelectedDatePrefix();
+
       const { data, error } = await db
         .from('shipments')
         .select('barcode, timestamp')
-        .order('timestamp', { ascending: false })
-        .limit(10000);
+        .like('timestamp', `${targetDatePrefix}%`)
+        .order('timestamp', { ascending: false });
 
       if (error) {
         console.error('雲端讀取失敗:', error);
@@ -225,12 +239,8 @@
       }
 
       records = data || [];
-      
-      const todayISO = new Date().toISOString().split('T')[0];
-      dateInput.value = todayISO;
-
       updateDashboard();
-      handleSearchAndFilter();
+      renderTable(records);
       subscribeRealtime();
     }
 
@@ -375,22 +385,33 @@
       lastBarcodeEl.innerText = records.length > 0 ? records[0].barcode : '無';
     }
 
-    function handleSearchAndFilter(isRealtimeInsert = false) {
-      const query = searchInput.value.trim().toLowerCase();
+        async function handleSearchAndFilter(isRealtimeInsert = false) {
+      const query = searchInput.value.trim();
       const selectedDate = dateInput.value;
 
-      let filtered = records;
-
-      if (selectedDate) {
-        const formattedFilterDate = selectedDate.replace(/-/g, '/');
-        filtered = filtered.filter(r => r.timestamp && r.timestamp.includes(formattedFilterDate));
-      }
+      let dbQuery = db
+        .from('shipments')
+        .select('barcode, timestamp')
+        .order('timestamp', { ascending: false });
 
       if (query) {
-        filtered = filtered.filter(r => r.barcode.toLowerCase().includes(query));
+        // 如果有輸入關鍵字搜尋，直接向全雲端搜尋單號
+        dbQuery = dbQuery.ilike('barcode', `%${query}%`).limit(100);
+      } else if (selectedDate) {
+        // 如果沒有搜尋，就只抓選取日期的紀錄
+        const formattedFilterDate = selectedDate.replace(/-/g, '/');
+        dbQuery = dbQuery.like('timestamp', `${formattedFilterDate}%`);
       }
 
-      renderTable(filtered, isRealtimeInsert);
+      const { data, error } = await dbQuery;
+      if (error) {
+        console.error('篩選查詢失敗:', error);
+        return;
+      }
+
+      records = data || [];
+      updateDashboard();
+      renderTable(records, isRealtimeInsert);
     }
 
     function resetFilter() {
